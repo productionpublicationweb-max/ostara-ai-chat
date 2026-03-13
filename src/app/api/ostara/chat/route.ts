@@ -1,5 +1,8 @@
-import ZAI from 'z-ai-web-dev-sdk';
 import { NextRequest, NextResponse } from 'next/server';
+
+// Configuration Groq API (gratuit et rapide!)
+const GROQ_API_KEY = process.env.GROQ_API_KEY || '';
+const GROQ_BASE_URL = 'https://api.groq.com/openai/v1';
 
 // Contenu du livre Ostara pour l'IA
 const OSTARA_BOOK_KNOWLEDGE = `
@@ -154,21 +157,38 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const zai = await ZAI.create();
-
-    const completion = await zai.chat.completions.create({
-      messages: [
-        {
-          role: 'system',
-          content: OSTARA_SYSTEM_PROMPT
-        },
-        ...messages
-      ],
-      temperature: 0.7,
-      max_tokens: 2000,
+    // Appel à l'API Groq (format OpenAI compatible)
+    const response = await fetch(`${GROQ_BASE_URL}/chat/completions`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${GROQ_API_KEY}`,
+      },
+      body: JSON.stringify({
+        model: 'llama-3.3-70b-versatile',
+        messages: [
+          {
+            role: 'system',
+            content: OSTARA_SYSTEM_PROMPT
+          },
+          ...messages
+        ],
+        temperature: 0.7,
+        max_tokens: 2000,
+      }),
     });
 
-    const assistantMessage = completion.choices[0]?.message?.content;
+    if (!response.ok) {
+      const errorText = await response.text();
+      console.error('Groq API Error:', response.status, errorText);
+      return NextResponse.json(
+        { error: `Erreur API Groq: ${response.status} - ${errorText}` },
+        { status: 500 }
+      );
+    }
+
+    const completion = await response.json();
+    const assistantMessage = completion.choices?.[0]?.message?.content;
 
     if (!assistantMessage) {
       return NextResponse.json(
@@ -185,7 +205,7 @@ export async function POST(request: NextRequest) {
   } catch (error) {
     console.error('Erreur Ostara AI:', error);
     return NextResponse.json(
-      { error: 'Erreur lors de la génération de la réponse' },
+      { error: 'Erreur lors de la génération de la réponse: ' + String(error) },
       { status: 500 }
     );
   }
